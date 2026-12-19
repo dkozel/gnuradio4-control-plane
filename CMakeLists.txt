@@ -269,7 +269,29 @@ if(NOT EMSCRIPTEN)
     add_dependencies(gr4cp_smoke_test gr4cp_server)
 
     include(GoogleTest)
-    gtest_discover_tests(gr4cp_smoke_test
+
+    if(WIN32 AND CMAKE_VERSION VERSION_LESS 3.29)
+        message(FATAL_ERROR "The control-plane tests need CMake 3.29 or newer on Windows, for TEST_LAUNCHER. "
+                            "Configure with -DENABLE_TESTING=OFF to build without them.")
+    endif()
+
+    # Windows has no RPATH, so a test only starts once the DLLs it links are on PATH. There each test executable is
+    # launched through cmake/Gr4cpTestLauncher.cmake, which puts the directories of those DLLs in front of PATH.
+    function(gr4cp_discover_tests target)
+        if(WIN32)
+            set(_dirs_file "${CMAKE_CURRENT_BINARY_DIR}/${target}-dll-dirs-$<CONFIG>.txt")
+            file(GENERATE OUTPUT "${_dirs_file}"
+                CONTENT "$<JOIN:$<TARGET_RUNTIME_DLL_DIRS:${target}>;$<TARGET_FILE_DIR:${target}>,\n>\n"
+            )
+            set_property(TARGET ${target} PROPERTY TEST_LAUNCHER
+                "${CMAKE_COMMAND}" "-DDIRS_FILE=${_dirs_file}"
+                -P "${PROJECT_SOURCE_DIR}/cmake/Gr4cpTestLauncher.cmake" --
+            )
+        endif()
+        gtest_discover_tests(${target} ${ARGN})
+    endfunction()
+
+    gr4cp_discover_tests(gr4cp_smoke_test
         PROPERTIES
             ENVIRONMENT "GR4CP_SERVER_EXECUTABLE=$<TARGET_FILE:gr4cp_server>"
     )
@@ -302,7 +324,7 @@ if(NOT EMSCRIPTEN)
     )
     add_dependencies(gr4cp_core_test gr4cp_broken_plugin)
 
-    gtest_discover_tests(gr4cp_core_test
+    gr4cp_discover_tests(gr4cp_core_test
         PROPERTIES
             ENVIRONMENT_MODIFICATION "GR4CP_BROKEN_PLUGIN_LIBRARY=set:$<TARGET_FILE:gr4cp_broken_plugin>"
             ENVIRONMENT_MODIFICATION "GR4CP_CORE_LIBRARY=set:$<TARGET_FILE:gnuradio4::gnuradio-shared-state>"
@@ -320,7 +342,7 @@ if(NOT EMSCRIPTEN)
             Threads::Threads
     )
 
-    gtest_discover_tests(gr4cp_http_test)
+    gr4cp_discover_tests(gr4cp_http_test)
 
     # Exercise the in-process dispatcher on native builds without an Emscripten SDK.
     add_executable(gr4cp_wasm_api_test
@@ -334,7 +356,7 @@ if(NOT EMSCRIPTEN)
             GTest::gtest_main
             Threads::Threads
     )
-    gtest_discover_tests(gr4cp_wasm_api_test)
+    gr4cp_discover_tests(gr4cp_wasm_api_test)
 
     add_executable(gr4cp_cli_test
         test/cli_test.cpp
@@ -348,7 +370,7 @@ if(NOT EMSCRIPTEN)
             Threads::Threads
     )
 
-    gtest_discover_tests(gr4cp_cli_test
+    gr4cp_discover_tests(gr4cp_cli_test
         PROPERTIES
             ENVIRONMENT "GR4CP_CLI_EXECUTABLE=$<TARGET_FILE:gr4cp_cli_exec>"
     )
